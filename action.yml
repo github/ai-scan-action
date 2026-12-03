@@ -22,8 +22,8 @@ inputs:
       from. The action runs Node bundles (`argus.mjs`) and older Bun bundles
       (`argus.js` with an `ai-scan-bun-version` stamp). For unset or
       `latest`, the `use_next_release` feature flag can
-      select the latest non-draft release if it is a prerelease; lookup,
-      download, or validation failures fall back to `latest`. Only values
+      select the single `pre-release/<release-tag>` marker in the
+      distribution repository. Only values
       starting with `/`, `./`, or `../` are checked for an existing file and
       used as-is; use `./archive.tar.xz` or `./dist/archive.tar.xz` for an
       archive relative to the current directory. Everything else is treated
@@ -35,9 +35,16 @@ inputs:
     required: false
     default: .
   baseline-ref:
-    description: Git ref of the baseline to compare against. Ignored for pull_request events.
+    description: Git ref of the baseline to compare against. Ignored for PR scans.
     required: false
     default: ${{ github.ref }}
+  pr-base-sha:
+    description: >
+      PR base commit SHA, captured together with the PR head. Used to find
+      the PR's changed lines. Separate from baseline-ref, which selects
+      earlier scan results.
+    required: false
+    default: ''
 
 runs:
   using: composite
@@ -105,6 +112,7 @@ runs:
         ARGUS_ACTION_STARTED_AT: ${{ steps.resolve.outputs.action-started-at }}
         ARGUS_SOURCE_ROOT: ${{ inputs.source-root }}
         ARGUS_BASELINE_REF: ${{ inputs.baseline-ref }}
+        CODE_SCANNING_BASE_SHA: ${{ inputs.pr-base-sha }}
         ARGUS_TELEMETRY_OUTBOX: ${{ runner.temp }}/argus-telemetry-outbox
       # `GITHUB_ACTION_PATH` and `RUNNER_TEMP` are exported by the
       # runner, so they need no forwarding; only `ARGUS_PACKAGE_DIR` —

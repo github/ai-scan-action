@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { appendFileSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { parsePrereleaseRefs } from './release-markers.mjs'
 
 const ASSET_NAME = 'ai-scan.tar.xz'
 const NODE_ENTRY_POINT = 'argus.mjs'
@@ -42,6 +43,38 @@ function curl(args) {
 
 function tar(args) {
   return commandOutput('tar', args)
+}
+
+export function git(args, authenticatedUrl, environment = process.env) {
+  const env = { ...environment, GH_PROMPT_DISABLED: '1' }
+  if (!authenticatedUrl) {
+    delete env.GH_TOKEN
+    delete env.GITHUB_TOKEN
+  }
+  return execFileSync(
+    'git',
+    [
+      // Use GH_TOKEN through gh for this URL, not inherited checkout credentials.
+      ...(authenticatedUrl
+        ? [
+            '-c',
+            `http.${authenticatedUrl}.extraheader=`,
+            '-c',
+            `credential.${authenticatedUrl}.helper=`,
+            '-c',
+            `credential.${authenticatedUrl}.helper=!gh auth git-credential`,
+          ]
+        : []),
+      ...args,
+    ],
+    {
+      env,
+      encoding: 'utf8',
+      stdio: 'pipe',
+      timeout: 15_000,
+      maxBuffer: 256 * 1024,
+    },
+  )
 }
 
 export function parseLatestReleaseTag(latestUrl, releaseRepository) {
@@ -98,22 +131,17 @@ function readUseNextRelease(repository, apiUrl, { gh, log }) {
   }
 }
 
-function resolvePendingTag(releaseRepository, gh) {
-  return gh([
-    'release',
-    'list',
-    '--repo',
-    releaseRepository,
-    '--order',
-    'desc',
-    '--limit',
-    '1',
-    '--exclude-drafts',
-    '--json',
-    'tagName,isPrerelease',
-    '--jq',
-    '.[] | select(.isPrerelease) | .tagName',
-  ])
+function resolvePendingTag(releaseRepository, authenticated, git) {
+  // Unlike a curl REST API lookup, this uses Git read limits.
+  const url = `https://github.com/${releaseRepository}.git`
+  const refs = parsePrereleaseRefs(
+    git(
+      ['ls-remote', '--tags', '--refs', url, 'refs/tags/pre-release/*'],
+      authenticated ? url : undefined,
+    ),
+  )
+  if (refs.length > 1) throw new Error('Multiple AI Scan candidate markers')
+  return refs[0]?.tag
 }
 
 function resolveLatestTag(releaseRepository, authenticatedDownload, { gh, curl }) {
@@ -237,7 +265,7 @@ export function resolveTools(
   { tools, releaseRepository, runnerTemp, actionStartedAt, apiUrl, repository },
   dependencies,
 ) {
-  const { isFile, appendOutput, log, tar, gh } = dependencies
+  const { isFile, appendOutput, log, tar, git } = dependencies
   let tarball = tools
   let implementationVersion = ''
   const localTools = isLocalToolsPath(tools) ? isFile(tools) : false
@@ -247,13 +275,15 @@ export function resolveTools(
   } else {
     log(`tools: ${tools} is not a file`)
     tarball = join(runnerTemp, ASSET_NAME)
-    const authenticatedDownload = releaseRepository !== PUBLIC_DISTRIBUTION_REPOSITORY
+    const authenticatedDownload =
+      releaseRepository.toLowerCase() !== PUBLIC_DISTRIBUTION_REPOSITORY &&
+      featureApiHost(apiUrl) === 'github.com'
     let tag = tools
     let releaseDownloaded = false
     if (!tag || tag === 'latest') {
       if (readUseNextRelease(repository, apiUrl, dependencies)) {
         try {
-          const pendingTag = resolvePendingTag(releaseRepository, gh)
+          const pendingTag = resolvePendingTag(releaseRepository, authenticatedDownload, git)
           if (pendingTag) {
             downloadRelease(
               releaseRepository,
@@ -312,6 +342,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       },
       {
         gh,
+        git,
         curl,
         tar,
         isFile: (path) => statSync(path, { throwIfNoEntry: false })?.isFile() ?? false,

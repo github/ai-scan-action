@@ -36,8 +36,12 @@
 #   ARGUS_BASELINE_REF   Baseline git ref reverify compares against.
 #                        The action defaults it to the ref being
 #                        built (`github.ref`); ignored for PR scans.
-#   GITHUB_EVENT_NAME,  PR scans compare the event's base and PR-head
-#   GITHUB_EVENT_PATH   SHAs through GitHub's REST API.
+#   CODE_SCANNING_BASE_SHA
+#                        PR base SHA (`pr-base-sha`) captured with the PR
+#                        head. Selects a PR scan of `GITHUB_SHA`, uploaded to
+#                        `GITHUB_REF`.
+#   GITHUB_EVENT_NAME,  Without CODE_SCANNING_BASE_SHA, native `pull_request`
+#   GITHUB_EVENT_PATH   scans read the event's base and PR-head SHAs.
 # Optional run provenance, forwarded verbatim and reported in telemetry:
 #   ARGUS_ACTION_VERSION Ref the action was invoked at (`github.action_ref`).
 #   ARGUS_IMPLEMENTATION_VERSION
