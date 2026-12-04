@@ -5,9 +5,6 @@ import { pathToFileURL } from 'node:url'
 import { parsePrereleaseRefs } from './release-markers.mjs'
 
 const ASSET_NAME = 'ai-scan.tar.xz'
-const NODE_ENTRY_POINT = 'argus.mjs'
-const BUN_ENTRY_POINT = 'argus.js'
-const BUN_VERSION_STAMP = 'ai-scan-bun-version'
 const PUBLIC_DISTRIBUTION_REPOSITORY = 'github/ai-scan-action'
 
 function emitErrorAnnotation(message) {
@@ -208,57 +205,14 @@ export function isLocalToolsPath(tools) {
   return tools.startsWith('/') || tools.startsWith('./') || tools.startsWith('../')
 }
 
-function parseBunVersion(stamp, tarball) {
-  const bunVersion = stamp.trim()
-  if (!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(bunVersion)) {
-    throw new Error(`AI Scan archive ${tarball} contains an invalid Bun version: ${bunVersion}`)
-  }
-  return bunVersion
-}
-
-/**
- * Identifies the bundle format from the archive's entry point. Bun takes
- * priority if both entry points exist. Older bundles contain `argus.js`,
- * which must run on the exact Bun version in `ai-scan-bun-version`.
- */
 function validateArchive(tarball, tar) {
-  // Map each normalized member name to its name in the archive.
-  let entries
   try {
-    entries = new Map(
-      tar(['-tJf', tarball])
-        .split('\n')
-        .filter((entry) => entry.trim())
-        .map((entry) => [entry.trim().replace(/^\.\//, ''), entry.trim()]),
-    )
+    tar(['-tJf', tarball, './argus.mjs'])
   } catch (error) {
-    throw new Error(`AI Scan archive ${tarball} could not be listed`, { cause: error })
+    throw new Error(`AI Scan archive ${tarball} does not contain entry point argus.mjs`, {
+      cause: error,
+    })
   }
-  const hasNodeEntry = entries.has(NODE_ENTRY_POINT)
-  const hasBunEntry = entries.has(BUN_ENTRY_POINT)
-  // TODO(bun-compat): Remove the Bun path after production bundles use Node.
-  if (hasBunEntry) {
-    const stampEntry = entries.get(BUN_VERSION_STAMP)
-    let stamp
-    try {
-      if (!stampEntry) throw new Error(`${BUN_VERSION_STAMP} is missing`)
-      stamp = tar(['-xJOf', tarball, stampEntry])
-    } catch (error) {
-      throw new Error(
-        `AI Scan archive ${tarball} does not contain a readable ${BUN_VERSION_STAMP} stamp`,
-        { cause: error },
-      )
-    }
-    return {
-      runtime: 'bun',
-      entryPoint: BUN_ENTRY_POINT,
-      bunVersion: parseBunVersion(stamp, tarball),
-    }
-  }
-  if (hasNodeEntry) return { runtime: 'node', entryPoint: NODE_ENTRY_POINT, bunVersion: '' }
-  throw new Error(
-    `AI Scan archive ${tarball} does not contain entry point ${NODE_ENTRY_POINT} or ${BUN_ENTRY_POINT}`,
-  )
 }
 
 export function resolveTools(
@@ -314,14 +268,10 @@ export function resolveTools(
     }
   }
 
-  const { runtime, entryPoint, bunVersion } = validateArchive(tarball, tar)
-  log(`tools: selected archive runs ${entryPoint} on ${runtime}`)
+  validateArchive(tarball, tar)
   appendOutput(
     [
       `tarball=${tarball}`,
-      `runtime=${runtime}`,
-      `entry-point=${entryPoint}`,
-      `bun-version=${bunVersion}`,
       `implementation-version=${implementationVersion}`,
       `action-started-at=${actionStartedAt}`,
       '',

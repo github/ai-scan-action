@@ -19,9 +19,7 @@ inputs:
     description: >
       Path to a locally built AI Scan tools archive, or a release tag on the
       action's own repository (defaults to `latest`) to download that asset
-      from. The action runs Node bundles (`argus.mjs`) and older Bun bundles
-      (`argus.js` with an `ai-scan-bun-version` stamp). For unset or
-      `latest`, the `use_next_release` feature flag can
+      from. For unset or `latest`, the `use_next_release` feature flag can
       select the single `pre-release/<release-tag>` marker in the
       distribution repository. Only values
       starting with `/`, `./`, or `../` are checked for an existing file and
@@ -70,17 +68,6 @@ runs:
         ACTION_STARTED_AT: ${{ steps.started.outputs.action-started-at }}
       run: node "${GITHUB_ACTION_PATH}/resolve-tools.mjs"
 
-    # TODO(bun-compat): Remove this step after production bundles use Node.
-    # Bundles built before the switch to Node.js contain `argus.js`, which
-    # runs on Bun. Such an archive records the Bun version that built it,
-    # so this sets up that exact version. Node bundles (`argus.mjs`) do not
-    # need Bun.
-    - name: Set up Bun for AI Scan
-      if: steps.resolve.outputs.runtime == 'bun'
-      uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-      with:
-        bun-version: ${{ steps.resolve.outputs.bun-version }}
-
     # Unpacking is its own step so its result (`package-dir`) is a step
     # output every later step can read.
     - name: Unpack AI Scan
@@ -88,8 +75,6 @@ runs:
       shell: bash
       env:
         ARGUS_TARBALL: ${{ steps.resolve.outputs.tarball }}
-        ARGUS_RUNTIME: ${{ steps.resolve.outputs.runtime }}
-        ARGUS_BUN_VERSION: ${{ steps.resolve.outputs.bun-version }}
       run: |
         package_dir="$(bash "${GITHUB_ACTION_PATH}/unpack.sh" "${RUNNER_TEMP}" "${ARGUS_TARBALL}")"
         echo "package-dir=${package_dir}" >>"${GITHUB_OUTPUT}"
@@ -106,7 +91,6 @@ runs:
         ARGUS_COPILOT_TOKEN: ${{ inputs.copilot-token }}
         ARGUS_COPILOT_INTEGRATION_ID: ${{ inputs.copilot-integration-id }}
         ARGUS_PACKAGE_DIR: ${{ steps.unpack.outputs.package-dir }}
-        ARGUS_RUNTIME: ${{ steps.resolve.outputs.runtime }}
         ARGUS_ACTION_VERSION: ${{ github.action_ref }}
         ARGUS_IMPLEMENTATION_VERSION: ${{ steps.resolve.outputs.implementation-version }}
         ARGUS_ACTION_STARTED_AT: ${{ steps.resolve.outputs.action-started-at }}
@@ -136,9 +120,7 @@ runs:
         GITHUB_TOKEN: ${{ inputs.token }}
         ARGUS_STEP_OUTCOME: ${{ steps.run-ai-scan.outcome }}
         ARGUS_TELEMETRY_OUTBOX: ${{ runner.temp }}/argus-telemetry-outbox
-        ARGUS_RUNTIME: ${{ steps.resolve.outputs.runtime }}
-        ARGUS_ENTRY_POINT: ${{ steps.resolve.outputs.entry-point }}
-      run: '"${ARGUS_RUNTIME}" "${ARGUS_ENTRY_POINT}" finalize-telemetry'
+      run: node argus.mjs finalize-telemetry
 
     - name: Upload raw AI Scan findings
       if: always() && runner.debug == '1'
